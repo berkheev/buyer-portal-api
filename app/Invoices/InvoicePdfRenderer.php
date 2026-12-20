@@ -8,7 +8,6 @@ use App\Models\OrderItem;
 use Dompdf\Dompdf;
 use Dompdf\Options;
 use Illuminate\Contracts\View\Factory as ViewFactory;
-use LogicException;
 
 /**
  * Формирует PDF счёта из данных заявки, когда готового файла из учётной системы нет.
@@ -48,12 +47,12 @@ final class InvoicePdfRenderer
         $lines = $order->items->filter(fn (OrderItem $item): bool => $item->isPriced())->values();
         $pending = $order->items->reject(fn (OrderItem $item): bool => $item->isPriced())->values();
 
-        // Счёт — финансовый документ: если строки не сходятся с суммой счёта,
-        // лучше не отдать ничего, чем отдать документ с ошибкой.
+        // Счёт — финансовый документ: если строки не сходятся с суммой счёта
+        // (позиции изменили после выставления), лучше не отдать ничего, чем документ с ошибкой.
         $linesTotal = $lines->sum(fn (OrderItem $item): int => (int) $item->lineTotalKopecks());
 
         if ($linesTotal !== $invoice->amount_kopecks || $lines->count() !== $invoice->positions_count) {
-            throw new LogicException("Счёт {$invoice->number} не сходится с позициями заявки {$order->number}");
+            throw new InvoiceOutdated("Счёт {$invoice->number} не сходится с позициями заявки {$order->number}");
         }
 
         return $this->views->make('invoices.invoice', [

@@ -4,9 +4,9 @@ namespace Tests\Feature;
 
 use App\Demo\DemoScenario;
 use App\Demo\DemoScenarioProjector;
+use App\Invoices\InvoiceOutdated;
 use App\Invoices\InvoicePdfRenderer;
 use App\Support\Money;
-use LogicException;
 
 final class InvoicePdfRendererTest extends DemoOrderTestCase
 {
@@ -41,7 +41,7 @@ final class InvoicePdfRendererTest extends DemoOrderTestCase
         $view = app(DemoScenarioProjector::class)->project($this->demoOrder(), DemoScenario::OfferReady);
         $view->invoice->amount_kopecks += 100;
 
-        $this->expectException(LogicException::class);
+        $this->expectException(InvoiceOutdated::class);
 
         app(InvoicePdfRenderer::class)->render($view, $view->invoice);
     }

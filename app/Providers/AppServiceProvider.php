@@ -4,6 +4,7 @@ namespace App\Providers;
 
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route;
@@ -23,6 +24,13 @@ class AppServiceProvider extends ServiceProvider
 
         // Ключ доступа к заявке: только латиница, цифры и дефис.
         Route::pattern('order', '[A-Za-z0-9-]{8,64}');
+
+        // X-Forwarded-* принимаем только от известных прокси: иначе любой клиент
+        // подставит себе новый IP в заголовке и обойдёт ограничение частоты.
+        $proxies = trim((string) config('app.trusted_proxies'));
+        if ($proxies !== '') {
+            TrustProxies::at($proxies === '*' ? '*' : array_map('trim', explode(',', $proxies)));
+        }
 
         // Ограничение частоты заодно мешает перебирать ключи доступа.
         RateLimiter::for('api', fn (Request $request) => Limit::perMinute(

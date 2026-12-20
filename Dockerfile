@@ -34,6 +34,7 @@ ENV APP_ENV=production \
     APP_DEBUG=false \
     LOG_CHANNEL=stderr \
     DB_CONNECTION=sqlite \
+    CACHE_STORE=file \
     PORT=8080 \
     PHP_CLI_SERVER_WORKERS=4
 

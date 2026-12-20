@@ -4,6 +4,8 @@ namespace Tests\Feature;
 
 use App\Demo\DemoScenario;
 use App\Invoices\InvoiceLink;
+use Database\Seeders\DemoOrderSeeder;
+use Illuminate\Support\Facades\Storage;
 
 final class InvoiceDownloadTest extends DemoOrderTestCase
 {
@@ -60,6 +62,40 @@ final class InvoiceDownloadTest extends DemoOrderTestCase
             $response->headers->get('Content-Disposition'),
         );
         $this->assertStringStartsWith('%PDF-', (string) $response->getContent());
+    }
+
+    public function test_missing_invoice_file_is_a_clear_not_found(): void
+    {
+        $url = $this->downloadUrl();
+        Storage::disk('local')->delete($this->demoOrder()->invoice->file_path);
+
+        $this->getJson($url)
+            ->assertNotFound()
+            ->assertJsonPath('message', 'Файл счёта не найден. Напишите менеджеру — пришлём счёт на почту.');
+    }
+
+    public function test_seeder_restores_lost_invoice_file(): void
+    {
+        $path = $this->demoOrder()->invoice->file_path;
+        Storage::disk('local')->delete($path);
+
+        // Повторный запуск при живой базе (например, контейнер пересоздан, а том с базой остался).
+        $this->seed(DemoOrderSeeder::class);
+
+        Storage::disk('local')->assertExists($path);
+        $this->get($this->downloadUrl())->assertOk();
+    }
+
+    public function test_invoice_that_no_longer_matches_items_is_not_rendered(): void
+    {
+        $order = $this->demoOrder();
+        // Файла из учётной системы нет, а цену позиции поменяли уже после выставления счёта.
+        $order->invoice->update(['file_path' => null]);
+        $order->items()->where('position', 1)->firstOrFail()->update(['unit_price_kopecks' => 210000]);
+
+        $this->getJson($this->downloadUrl())
+            ->assertConflict()
+            ->assertJsonPath('message', 'Позиции заявки изменились после выставления счёта. Менеджер пришлёт обновлённый счёт.');
     }
 
     public function test_no_invoice_before_offer(): void

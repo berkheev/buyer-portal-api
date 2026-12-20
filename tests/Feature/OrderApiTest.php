@@ -126,6 +126,31 @@ final class OrderApiTest extends DemoOrderTestCase
             ->assertJsonValidationErrors(['scenario' => 'Неизвестный демо-сценарий.']);
     }
 
+    public function test_rate_limit_ignores_spoofed_forwarded_for(): void
+    {
+        config(['app.api_rate_limit' => 2]);
+
+        // Без доверенных прокси X-Forwarded-For не меняет IP клиента.
+        $this->getJson($this->orderUrl(), ['X-Forwarded-For' => '203.0.113.1'])->assertOk();
+        $this->getJson($this->orderUrl(), ['X-Forwarded-For' => '203.0.113.2'])->assertOk();
+        $this->getJson($this->orderUrl(), ['X-Forwarded-For' => '203.0.113.3'])->assertTooManyRequests();
+    }
+
+    public function test_scenarios_apply_only_to_demo_order(): void
+    {
+        $demo = $this->demoOrder();
+        $real = $demo->replicate()->fill(['number' => '900001', 'access_key' => 'real-order-0001']);
+        $real->save();
+
+        $this->getJson('/api/v1/orders/real-order-0001?scenario=paid')
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['scenario' => 'Демо-сценарии доступны только для демо-заявки.']);
+
+        $this->getJson('/api/v1/orders/real-order-0001')
+            ->assertOk()
+            ->assertJsonPath('data.number', '900001');
+    }
+
     public function test_scenarios_can_be_switched_off(): void
     {
         config(['demo.scenarios_enabled' => false]);

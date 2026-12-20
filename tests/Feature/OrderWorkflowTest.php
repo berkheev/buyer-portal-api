@@ -57,7 +57,7 @@ final class OrderWorkflowTest extends DemoOrderTestCase
 
         // Старый счёт на 9 позиций не годится для полного предложения.
         $this->assertSame(
-            'сумма счёта не совпадает с итогом по позициям',
+            'сумма счетов не совпадает с итогом по позициям',
             $this->workflow()->blockingReason($order->fresh(), OrderStage::OfferReady),
         );
     }
@@ -78,6 +78,56 @@ final class OrderWorkflowTest extends DemoOrderTestCase
         $this->workflow()->transition($order->fresh(), OrderStage::Preparing);
 
         $this->assertSame(OrderStage::Preparing, $order->fresh()->stage);
+    }
+
+    public function test_early_payment_is_counted_and_only_the_rest_is_invoiced(): void
+    {
+        $order = $this->demoOrder();
+        // Покупатель оплатил счёт на 9 подобранных позиций, не дожидаясь десятой.
+        $order->invoice->update(['paid_at' => now()]);
+
+        $order->items()->where('position', 10)->firstOrFail()->update([
+            'status' => ItemStatus::Matched,
+            'supplier_name' => 'Тройник ПВХ для наружной канализации DN160/110, 45°',
+            'unit_price_kopecks' => 235000,
+        ]);
+
+        // Оплаченного счёта на итог не хватает: нужен счёт на остаток.
+        $this->assertSame(
+            'сумма счетов не совпадает с итогом по позициям',
+            $this->workflow()->blockingReason($order->fresh(), OrderStage::OfferReady),
+        );
+
+        $rest = $order->invoices()->create([
+            'number' => 'DEMO-853933-3',
+            'amount_kopecks' => 940000,
+            'positions_count' => 1,
+            'is_training' => true,
+            'issued_at' => now()->addMinute(),
+        ]);
+
+        $this->workflow()->transition($order->fresh(), OrderStage::OfferReady);
+
+        // Платить второй раз за 9 позиций не просим: ждём оплату только остатка.
+        $this->getJson($this->orderUrl())
+            ->assertJsonPath('data.stage', 'offer_ready')
+            ->assertJsonPath('data.paymentStatus', 'unpaid')
+            ->assertJsonPath('data.invoice.amountKopecks', 940000)
+            ->assertJsonPath('data.buyerAction.required', true);
+
+        $rest->update(['paid_at' => now()]);
+        $this->workflow()->transition($order->fresh(), OrderStage::Preparing);
+
+        $this->assertSame(OrderStage::Preparing, $order->fresh()->stage);
+    }
+
+    public function test_unpaid_old_invoice_is_replaced_not_added(): void
+    {
+        $order = $this->demoOrder();
+        $this->finishMatching($order);
+
+        // Счёт на 9 позиций не оплачен — его заменяет счёт на всю сумму, а не дополняет.
+        $this->assertNull($this->workflow()->blockingReason($order->fresh(), OrderStage::OfferReady));
     }
 
     public function test_stages_cannot_be_skipped(): void

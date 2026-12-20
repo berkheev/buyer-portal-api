@@ -3,6 +3,8 @@
 namespace App\Http\Requests;
 
 use App\Demo\DemoScenario;
+use App\Models\Order;
+use Closure;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -22,10 +24,22 @@ final class OrderRequest extends FormRequest
     /** @return array<string, mixed> */
     public function rules(): array
     {
+        if (! config('demo.scenarios_enabled')) {
+            return ['scenario' => ['prohibited']];
+        }
+
         return [
-            'scenario' => config('demo.scenarios_enabled')
-                ? ['nullable', 'string', Rule::enum(DemoScenario::class)]
-                : ['prohibited'],
+            'scenario' => [
+                'nullable',
+                'string',
+                Rule::enum(DemoScenario::class),
+                // Сценарий — вымышленный срез. Настоящую заявку им подменять нельзя.
+                function (string $attribute, mixed $value, Closure $fail): void {
+                    if (! $this->isDemoOrder()) {
+                        $fail('Демо-сценарии доступны только для демо-заявки.');
+                    }
+                },
+            ],
         ];
     }
 
@@ -36,6 +50,14 @@ final class OrderRequest extends FormRequest
             'scenario.prohibited' => 'Демо-сценарии выключены.',
             'scenario.enum' => 'Неизвестный демо-сценарий.',
         ];
+    }
+
+    private function isDemoOrder(): bool
+    {
+        $order = $this->route('order');
+
+        return $order instanceof Order
+            && hash_equals((string) config('demo.order_access_key'), (string) $order->access_key);
     }
 
     public function scenario(): ?DemoScenario

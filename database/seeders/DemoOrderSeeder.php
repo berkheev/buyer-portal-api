@@ -29,13 +29,17 @@ class DemoOrderSeeder extends Seeder
     {
         $data = json_decode(File::get(database_path(self::SOURCE)), true, flags: JSON_THROW_ON_ERROR);
 
+        $path = 'invoices/'.$data['invoice']['number'].'.pdf';
+
         if (Order::query()->where('number', $data['number'])->exists()) {
             $this->command?->warn("Заявка {$data['number']} уже есть — пропускаю.");
+            // База могла пережить пересоздание контейнера, а файлы — нет.
+            $this->restoreInvoicePdf($path);
 
             return;
         }
 
-        DB::transaction(function () use ($data): void {
+        DB::transaction(function () use ($data, $path): void {
             $payer = Payer::query()->create([
                 'name' => $data['payer']['name'],
                 'inn' => $data['payer']['inn'],
@@ -76,8 +80,7 @@ class DemoOrderSeeder extends Seeder
             $this->assertSame($data['totalCount'], $summary->totalCount, 'число позиций');
 
             $invoice = $data['invoice'];
-            $path = 'invoices/'.$invoice['number'].'.pdf';
-            Storage::disk('local')->put($path, File::get(database_path(self::INVOICE_PDF)));
+            $this->restoreInvoicePdf($path);
 
             $order->invoices()->create([
                 'number' => $invoice['number'],
@@ -90,6 +93,13 @@ class DemoOrderSeeder extends Seeder
                 'paid_at' => $data['paymentStatus'] === 'paid' ? now() : null,
             ]);
         });
+    }
+
+    private function restoreInvoicePdf(string $path): void
+    {
+        if (! Storage::disk('local')->exists($path)) {
+            Storage::disk('local')->put($path, File::get(database_path(self::INVOICE_PDF)));
+        }
     }
 
     private function assertSame(mixed $expected, mixed $actual, string $what): void

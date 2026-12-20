@@ -17,8 +17,7 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        // На PaaS-хостингах приложение стоит за прокси: доверяем X-Forwarded-*.
-        $middleware->trustProxies(at: '*');
+        // Каким прокси верить (X-Forwarded-*), задаёт TRUSTED_PROXIES — см. AppServiceProvider.
         $middleware->api(append: [SecurityHeaders::class]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

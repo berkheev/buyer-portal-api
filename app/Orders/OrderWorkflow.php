@@ -4,6 +4,7 @@ namespace App\Orders;
 
 use App\Enums\OrderStage;
 use App\Enums\PaymentStatus;
+use App\Models\Invoice;
 use App\Models\Order;
 
 /**
@@ -29,7 +30,7 @@ final class OrderWorkflow
     /** Почему переход невозможен, или null, если возможен. */
     public function blockingReason(Order $order, OrderStage $to): ?string
     {
-        $order->loadForBuyer();
+        $order->loadForBuyer()->loadMissing('invoices');
 
         if (! $order->stage->canTransitionTo($to)) {
             return 'такого перехода нет в схеме этапов';
@@ -52,8 +53,24 @@ final class OrderWorkflow
         return match (true) {
             ! $summary->isFinal() => "в подборе ещё позиций: {$summary->pendingCount()}",
             $invoice === null => 'счёт не выставлен',
-            $invoice->amount_kopecks !== $summary->pricedTotalKopecks => 'сумма счёта не совпадает с итогом по позициям',
+            $this->coveredKopecks($order, $invoice) !== $summary->pricedTotalKopecks => 'сумма счетов не совпадает с итогом по позициям',
             default => null,
         };
+    }
+
+    /**
+     * Сколько покрывают счета: последний выставленный плюс оплаченные раньше.
+     *
+     * Покупатель мог заранее оплатить счёт по готовым позициям — тогда на остальные
+     * выставляют отдельный счёт, и вместе они дают итог. Неоплаченный старый счёт
+     * не считается: его заменил последний, иначе покупатель заплатил бы дважды.
+     */
+    private function coveredKopecks(Order $order, Invoice $latest): int
+    {
+        $paidEarlier = $order->invoices
+            ->filter(fn (Invoice $invoice): bool => $invoice->isNot($latest) && $invoice->isPaid())
+            ->sum(fn (Invoice $invoice): int => $invoice->amount_kopecks);
+
+        return $paidEarlier + $latest->amount_kopecks;
     }
 }
